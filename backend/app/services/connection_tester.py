@@ -44,7 +44,7 @@ def test_llm_connection(connection: Connection) -> dict:
         # Use appropriate model for each provider
         model_map = {
             'openai': 'gpt-3.5-turbo',
-            'anthropic': 'claude-3-haiku-20240307',
+            'anthropic': 'haiku-20240307',
             'mistral': 'mistral-tiny'
         }
         

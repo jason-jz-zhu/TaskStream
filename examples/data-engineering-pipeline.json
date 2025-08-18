@@ -1,0 +1,265 @@
+{
+  "name": "Daily Sales Data ETL Pipeline",
+  "description": "Automated data engineering pipeline that extracts sales data from multiple sources, transforms and enriches it with AI insights, and loads it into a data warehouse with automated reporting",
+  "version": "1.0.0",
+  "created_at": "2025-08-18",
+  "category": "data-engineering",
+  "nodes": [
+    {
+      "id": "1",
+      "type": "trigger",
+      "position": { "x": 100, "y": 200 },
+      "data": {
+        "label": "Daily Schedule Trigger",
+        "type": "schedule",
+        "config": {
+          "cron": "0 2 * * *",
+          "timezone": "UTC",
+          "description": "Runs daily at 2 AM UTC"
+        }
+      }
+    },
+    {
+      "id": "2",
+      "type": "http",
+      "position": { "x": 300, "y": 100 },
+      "data": {
+        "label": "Extract Sales API Data",
+        "type": "http_request",
+        "config": {
+          "method": "GET",
+          "url": "https://api.company.com/v1/sales/daily",
+          "headers": {
+            "Authorization": "Bearer ${SALES_API_KEY}"
+          },
+          "params": {
+            "date": "${YESTERDAY_DATE}",
+            "format": "json"
+          }
+        }
+      }
+    },
+    {
+      "id": "3",
+      "type": "storage",
+      "position": { "x": 300, "y": 300 },
+      "data": {
+        "label": "Fetch CSV from S3",
+        "type": "s3_get",
+        "config": {
+          "bucket": "sales-data-raw",
+          "key": "inventory/${YESTERDAY_DATE}/inventory.csv",
+          "region": "us-east-1"
+        }
+      }
+    },
+    {
+      "id": "4",
+      "type": "function",
+      "position": { "x": 500, "y": 200 },
+      "data": {
+        "label": "Merge & Transform Data",
+        "type": "javascript",
+        "config": {
+          "code": "// Merge sales and inventory data\nconst salesData = JSON.parse(inputs.sales_api);\nconst inventoryCSV = inputs.inventory_csv;\n\n// Parse CSV\nconst inventory = parseCSV(inventoryCSV);\n\n// Join on product_id\nconst enrichedData = salesData.map(sale => {\n  const inv = inventory.find(i => i.product_id === sale.product_id);\n  return {\n    ...sale,\n    inventory_level: inv?.quantity || 0,\n    reorder_needed: (inv?.quantity || 0) < sale.reorder_point,\n    revenue: sale.quantity * sale.unit_price,\n    margin: (sale.unit_price - sale.cost) / sale.unit_price\n  };\n});\n\n// Calculate aggregates\nconst summary = {\n  total_revenue: enrichedData.reduce((sum, s) => sum + s.revenue, 0),\n  total_units: enrichedData.reduce((sum, s) => sum + s.quantity, 0),\n  avg_margin: enrichedData.reduce((sum, s) => sum + s.margin, 0) / enrichedData.length,\n  low_inventory_items: enrichedData.filter(s => s.reorder_needed).length\n};\n\nreturn { enrichedData, summary };"
+        }
+      }
+    },
+    {
+      "id": "5",
+      "type": "llm",
+      "position": { "x": 700, "y": 200 },
+      "data": {
+        "label": "AI Sales Analysis",
+        "type": "llm_analysis",
+        "config": {
+          "provider": "openai",
+          "model": "gpt-4",
+          "temperature": 0.3,
+          "prompt": "Analyze the following sales data and provide insights:\n\nSummary: ${summary}\n\nTop Products by Revenue:\n${top_products}\n\nProvide:\n1. Key trends and patterns\n2. Anomalies or concerns\n3. Actionable recommendations\n4. Forecast for next period\n\nFormat as structured JSON with sections: trends, anomalies, recommendations, forecast"
+        }
+      }
+    },
+    {
+      "id": "6",
+      "type": "branch",
+      "position": { "x": 900, "y": 200 },
+      "data": {
+        "label": "Data Quality Check",
+        "type": "conditional",
+        "config": {
+          "conditions": [
+            {
+              "name": "High Quality",
+              "expression": "summary.total_revenue > 0 && enrichedData.length > 0",
+              "output": "proceed"
+            },
+            {
+              "name": "Data Issues",
+              "expression": "summary.total_revenue === 0 || enrichedData.length === 0",
+              "output": "alert"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7",
+      "type": "storage",
+      "position": { "x": 1100, "y": 150 },
+      "data": {
+        "label": "Load to Data Warehouse",
+        "type": "database_insert",
+        "config": {
+          "connection": "postgresql://warehouse.company.com/analytics",
+          "table": "daily_sales_fact",
+          "operation": "upsert",
+          "key_columns": ["date", "product_id"],
+          "data_mapping": {
+            "date": "${YESTERDAY_DATE}",
+            "product_id": "product_id",
+            "quantity_sold": "quantity",
+            "revenue": "revenue",
+            "margin": "margin",
+            "inventory_level": "inventory_level",
+            "ai_insights": "${ai_analysis}"
+          }
+        }
+      }
+    },
+    {
+      "id": "8",
+      "type": "http",
+      "position": { "x": 1100, "y": 250 },
+      "data": {
+        "label": "Update Dashboard API",
+        "type": "http_request",
+        "config": {
+          "method": "POST",
+          "url": "https://dashboard.company.com/api/metrics/update",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-API-Key": "${DASHBOARD_API_KEY}"
+          },
+          "body": {
+            "date": "${YESTERDAY_DATE}",
+            "metrics": "${summary}",
+            "ai_insights": "${ai_analysis}"
+          }
+        }
+      }
+    },
+    {
+      "id": "9",
+      "type": "email",
+      "position": { "x": 1300, "y": 150 },
+      "data": {
+        "label": "Send Daily Report",
+        "type": "email_send",
+        "config": {
+          "to": ["data-team@company.com", "executives@company.com"],
+          "subject": "Daily Sales Pipeline Report - ${YESTERDAY_DATE}",
+          "template": "daily_sales_report",
+          "attachments": [
+            {
+              "filename": "sales_data_${YESTERDAY_DATE}.csv",
+              "content": "${enrichedData_csv}"
+            }
+          ],
+          "body_variables": {
+            "date": "${YESTERDAY_DATE}",
+            "summary": "${summary}",
+            "ai_insights": "${ai_analysis}",
+            "data_quality": "PASSED"
+          }
+        }
+      }
+    },
+    {
+      "id": "10",
+      "type": "email",
+      "position": { "x": 1300, "y": 250 },
+      "data": {
+        "label": "Alert on Data Issues",
+        "type": "email_send",
+        "config": {
+          "to": ["data-team@company.com", "oncall@company.com"],
+          "subject": "⚠️ Data Pipeline Alert - ${YESTERDAY_DATE}",
+          "priority": "high",
+          "body": "Data quality issues detected in daily sales pipeline:\n\n${error_details}\n\nPlease investigate immediately."
+        }
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1-2", "source": "1", "target": "2", "label": "Start extraction" },
+    { "id": "e1-3", "source": "1", "target": "3", "label": "Start extraction" },
+    { "id": "e2-4", "source": "2", "target": "4", "label": "Sales data" },
+    { "id": "e3-4", "source": "3", "target": "4", "label": "Inventory data" },
+    { "id": "e4-5", "source": "4", "target": "5", "label": "Transformed data" },
+    { "id": "e5-6", "source": "5", "target": "6", "label": "With AI insights" },
+    { "id": "e6-7", "source": "6", "target": "7", "label": "Quality: PASS", "condition": "proceed" },
+    { "id": "e6-10", "source": "6", "target": "10", "label": "Quality: FAIL", "condition": "alert" },
+    { "id": "e7-8", "source": "7", "target": "8", "label": "Data loaded" },
+    { "id": "e8-9", "source": "8", "target": "9", "label": "Dashboard updated" }
+  ],
+  "variables": [
+    {
+      "name": "YESTERDAY_DATE",
+      "type": "computed",
+      "value": "new Date(Date.now() - 86400000).toISOString().split('T')[0]"
+    },
+    {
+      "name": "SALES_API_KEY",
+      "type": "secret",
+      "source": "environment"
+    },
+    {
+      "name": "DASHBOARD_API_KEY",
+      "type": "secret",
+      "source": "environment"
+    }
+  ],
+  "error_handling": {
+    "retry_policy": {
+      "max_attempts": 3,
+      "backoff_multiplier": 2,
+      "initial_delay_ms": 1000
+    },
+    "on_failure": "send_alert",
+    "timeout_minutes": 30
+  },
+  "monitoring": {
+    "metrics": [
+      "execution_time",
+      "records_processed",
+      "data_quality_score",
+      "api_response_times"
+    ],
+    "alerts": [
+      {
+        "condition": "execution_time > 900",
+        "message": "Pipeline taking longer than 15 minutes"
+      },
+      {
+        "condition": "records_processed < 100",
+        "message": "Unusually low record count"
+      }
+    ]
+  },
+  "tags": ["etl", "data-engineering", "sales", "automated", "daily"],
+  "documentation": {
+    "purpose": "This pipeline automatically extracts daily sales data from multiple sources (REST API and S3), transforms and enriches it with AI-generated insights, performs data quality checks, loads it into the data warehouse, and sends reports to stakeholders.",
+    "data_sources": [
+      "Sales API (REST)",
+      "Inventory CSV files (S3)"
+    ],
+    "outputs": [
+      "PostgreSQL data warehouse",
+      "Dashboard metrics API",
+      "Email reports"
+    ],
+    "schedule": "Daily at 2 AM UTC",
+    "owner": "data-engineering-team@company.com"
+  }
+}

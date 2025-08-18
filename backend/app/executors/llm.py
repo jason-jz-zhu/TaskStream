@@ -81,7 +81,7 @@ class LLMExecutor(BaseExecutor):
                 },
                 "model": {
                     "type": "string",
-                    "description": "Model name (e.g., gpt-3.5-turbo, claude-3-sonnet)"
+                    "description": "Model name (e.g., gpt-3.5-turbo, mistral-large)"
                 },
                 "prompt": {
                     "type": "string",
