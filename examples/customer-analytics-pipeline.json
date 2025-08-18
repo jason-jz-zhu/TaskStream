@@ -1,0 +1,711 @@
+{
+  "name": "Real-Time Customer Analytics Pipeline",
+  "description": "A comprehensive data engineering pipeline that combines batch and real-time processing to deliver customer analytics, using specialized ETL nodes for enterprise-grade data processing",
+  "version": "2.0.0",
+  "created_at": "2025-08-18",
+  "category": "data-engineering",
+  "processing_mode": "hybrid",
+  "nodes": [
+    {
+      "id": "1",
+      "type": "trigger",
+      "position": { "x": 50, "y": 300 },
+      "data": {
+        "label": "Multi-Mode Trigger",
+        "type": "composite",
+        "config": {
+          "triggers": [
+            {
+              "type": "schedule",
+              "cron": "*/15 * * * *",
+              "name": "15-min batch"
+            },
+            {
+              "type": "webhook",
+              "endpoint": "/pipeline/customer-analytics/trigger",
+              "name": "on-demand"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2",
+      "type": "db_extract",
+      "position": { "x": 200, "y": 100 },
+      "data": {
+        "label": "Extract Customer Data",
+        "config": {
+          "source": "postgresql://prod-db.company.com:5432/customers",
+          "query": "SELECT c.*, s.segment, s.lifetime_value FROM customers c LEFT JOIN segments s ON c.id = s.customer_id WHERE c.updated_at > :watermark",
+          "incremental": true,
+          "watermark_column": "updated_at",
+          "connection_pool_size": 10,
+          "fetch_size": 5000
+        }
+      }
+    },
+    {
+      "id": "3",
+      "type": "stream_consumer",
+      "position": { "x": 200, "y": 200 },
+      "data": {
+        "label": "Real-Time Events Stream",
+        "config": {
+          "source": "kafka://kafka-cluster.company.com:9092",
+          "topic": "customer-events",
+          "consumer_group": "analytics-pipeline",
+          "batch_size": 1000,
+          "batch_timeout_ms": 5000,
+          "offset_reset": "latest",
+          "dead_letter_topic": "customer-events-dlq"
+        }
+      }
+    },
+    {
+      "id": "4",
+      "type": "api_poller",
+      "position": { "x": 200, "y": 300 },
+      "data": {
+        "label": "CRM API Data",
+        "config": {
+          "url": "https://crm-api.company.com/v2/interactions",
+          "method": "GET",
+          "headers": {
+            "Authorization": "Bearer ${CRM_API_TOKEN}"
+          },
+          "params": {
+            "since": "${LAST_POLL_TIME}",
+            "limit": 1000
+          },
+          "pagination": {
+            "type": "cursor",
+            "cursor_field": "next_page_token"
+          },
+          "rate_limit": {
+            "requests_per_second": 10
+          },
+          "retry_policy": {
+            "max_attempts": 3,
+            "backoff_multiplier": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "5",
+      "type": "lake_reader",
+      "position": { "x": 200, "y": 400 },
+      "data": {
+        "label": "Historical Transactions",
+        "config": {
+          "path": "s3://data-lake/transactions/year=${YEAR}/month=${MONTH}/",
+          "format": "parquet",
+          "partition_pruning": true,
+          "predicate_pushdown": "transaction_date >= current_date - interval '90 days'",
+          "columns": ["customer_id", "transaction_id", "amount", "category", "timestamp"]
+        }
+      }
+    },
+    {
+      "id": "6",
+      "type": "data_cleanser",
+      "position": { "x": 400, "y": 150 },
+      "data": {
+        "label": "Clean & Standardize",
+        "config": {
+          "operations": [
+            {
+              "type": "remove_duplicates",
+              "keys": ["customer_id", "timestamp"]
+            },
+            {
+              "type": "handle_nulls",
+              "strategy": "fill",
+              "columns": {
+                "email": "unknown@company.com",
+                "phone": "0000000000",
+                "segment": "unclassified"
+              }
+            },
+            {
+              "type": "standardize",
+              "columns": {
+                "email": "lowercase",
+                "phone": "digits_only",
+                "country": "iso_code"
+              }
+            },
+            {
+              "type": "outlier_removal",
+              "method": "iqr",
+              "columns": ["lifetime_value", "transaction_amount"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7",
+      "type": "schema_mapper",
+      "position": { "x": 400, "y": 350 },
+      "data": {
+        "label": "Unify Schemas",
+        "config": {
+          "target_schema": {
+            "customer_id": "string",
+            "email": "string",
+            "full_name": "string",
+            "segment": "string",
+            "lifetime_value": "decimal(10,2)",
+            "last_activity": "timestamp",
+            "engagement_score": "float"
+          },
+          "mappings": [
+            {
+              "source": "cust_id",
+              "target": "customer_id"
+            },
+            {
+              "source": "concat(first_name, ' ', last_name)",
+              "target": "full_name"
+            }
+          ],
+          "handle_missing": "set_null"
+        }
+      }
+    },
+    {
+      "id": "8",
+      "type": "data_joiner",
+      "position": { "x": 600, "y": 250 },
+      "data": {
+        "label": "Join All Sources",
+        "config": {
+          "join_strategy": "multi_source",
+          "joins": [
+            {
+              "left": "customers",
+              "right": "events",
+              "type": "left",
+              "keys": ["customer_id"],
+              "suffix": "_event"
+            },
+            {
+              "left": "result",
+              "right": "transactions",
+              "type": "left",
+              "keys": ["customer_id"],
+              "temporal_join": {
+                "window": "7 days",
+                "aggregate": "sum"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9",
+      "type": "data_enricher",
+      "position": { "x": 800, "y": 250 },
+      "data": {
+        "label": "Enrich with ML & External Data",
+        "config": {
+          "enrichments": [
+            {
+              "type": "ml_scoring",
+              "model": "churn_prediction_model_v3",
+              "input_columns": ["lifetime_value", "days_since_last_purchase", "support_tickets"],
+              "output_column": "churn_probability"
+            },
+            {
+              "type": "geocoding",
+              "input_columns": ["address", "city", "country"],
+              "output_columns": ["latitude", "longitude", "timezone"]
+            },
+            {
+              "type": "lookup_table",
+              "table": "product_categories",
+              "key": "product_id",
+              "values": ["category", "subcategory", "margin"]
+            },
+            {
+              "type": "feature_engineering",
+              "features": [
+                {
+                  "name": "recency_score",
+                  "formula": "days_between(current_date, last_purchase_date)"
+                },
+                {
+                  "name": "frequency_score",
+                  "formula": "count(transactions) / months_as_customer"
+                },
+                {
+                  "name": "monetary_score",
+                  "formula": "sum(transaction_amount) / count(transactions)"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10",
+      "type": "aggregator",
+      "position": { "x": 1000, "y": 250 },
+      "data": {
+        "label": "Calculate Metrics",
+        "config": {
+          "group_by": ["customer_id", "segment"],
+          "aggregations": [
+            {
+              "column": "transaction_amount",
+              "functions": ["sum", "avg", "max", "count"]
+            },
+            {
+              "column": "engagement_score",
+              "functions": ["avg", "stddev"]
+            }
+          ],
+          "window_functions": [
+            {
+              "name": "running_total",
+              "partition_by": ["customer_id"],
+              "order_by": ["transaction_date"],
+              "function": "sum(transaction_amount)"
+            },
+            {
+              "name": "rank_in_segment",
+              "partition_by": ["segment"],
+              "order_by": ["lifetime_value DESC"],
+              "function": "dense_rank()"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "11",
+      "type": "data_profiler",
+      "position": { "x": 1200, "y": 150 },
+      "data": {
+        "label": "Profile Data Quality",
+        "config": {
+          "metrics": [
+            "completeness",
+            "uniqueness",
+            "validity",
+            "consistency",
+            "timeliness"
+          ],
+          "custom_rules": [
+            {
+              "name": "email_format",
+              "check": "regex",
+              "pattern": "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"
+            },
+            {
+              "name": "value_range",
+              "check": "between",
+              "column": "lifetime_value",
+              "min": 0,
+              "max": 1000000
+            }
+          ],
+          "generate_report": true
+        }
+      }
+    },
+    {
+      "id": "12",
+      "type": "quality_gate",
+      "position": { "x": 1400, "y": 250 },
+      "data": {
+        "label": "Quality Decision Point",
+        "config": {
+          "thresholds": {
+            "completeness": 0.95,
+            "validity": 0.98,
+            "duplicates": 0.01
+          },
+          "actions": {
+            "pass": "continue",
+            "warning": "log_and_continue",
+            "fail": "quarantine_and_alert"
+          },
+          "quarantine_table": "data_quality_failures"
+        }
+      }
+    },
+    {
+      "id": "13",
+      "type": "anomaly_detector",
+      "position": { "x": 1200, "y": 350 },
+      "data": {
+        "label": "Detect Anomalies",
+        "config": {
+          "methods": [
+            {
+              "type": "statistical",
+              "algorithm": "isolation_forest",
+              "columns": ["transaction_amount", "frequency_score"],
+              "contamination": 0.01
+            },
+            {
+              "type": "time_series",
+              "algorithm": "prophet",
+              "column": "daily_revenue",
+              "seasonality": "weekly"
+            },
+            {
+              "type": "business_rules",
+              "rules": [
+                {
+                  "name": "sudden_spike",
+                  "condition": "transaction_amount > avg_transaction_amount * 10"
+                },
+                {
+                  "name": "dormant_reactivation",
+                  "condition": "days_since_last_purchase > 180 AND new_transaction = true"
+                }
+              ]
+            }
+          ],
+          "alert_channel": "slack://data-team"
+        }
+      }
+    },
+    {
+      "id": "14",
+      "type": "data_router",
+      "position": { "x": 1600, "y": 250 },
+      "data": {
+        "label": "Route by Segment",
+        "config": {
+          "routing_rules": [
+            {
+              "condition": "segment = 'VIP'",
+              "destination": "vip_processing"
+            },
+            {
+              "condition": "churn_probability > 0.7",
+              "destination": "retention_alerts"
+            },
+            {
+              "condition": "anomaly_detected = true",
+              "destination": "investigation_queue"
+            },
+            {
+              "condition": "default",
+              "destination": "standard_processing"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "15",
+      "type": "warehouse_writer",
+      "position": { "x": 1800, "y": 150 },
+      "data": {
+        "label": "Load to Snowflake",
+        "config": {
+          "connection": "snowflake://analytics.company.com",
+          "database": "ANALYTICS",
+          "schema": "CUSTOMER_360",
+          "table": "CUSTOMER_METRICS",
+          "write_mode": "merge",
+          "merge_keys": ["customer_id"],
+          "partition_column": "date",
+          "cluster_keys": ["segment", "country"],
+          "pre_sql": "DELETE FROM staging WHERE date < current_date - 90",
+          "post_sql": "CALL refresh_materialized_views()"
+        }
+      }
+    },
+    {
+      "id": "16",
+      "type": "lake_writer",
+      "position": { "x": 1800, "y": 250 },
+      "data": {
+        "label": "Archive to Data Lake",
+        "config": {
+          "path": "s3://data-lake/customer-analytics/",
+          "format": "delta",
+          "partition_by": ["year", "month", "day"],
+          "optimize": {
+            "compact_small_files": true,
+            "z_order_by": ["customer_id", "timestamp"]
+          },
+          "retention": {
+            "keep_versions": 30,
+            "vacuum_older_than": "7 days"
+          }
+        }
+      }
+    },
+    {
+      "id": "17",
+      "type": "stream_publisher",
+      "position": { "x": 1800, "y": 350 },
+      "data": {
+        "label": "Publish to Real-Time Dashboard",
+        "config": {
+          "target": "kafka://kafka-cluster.company.com:9092",
+          "topic": "customer-metrics-realtime",
+          "partition_key": "customer_id",
+          "serialization": "avro",
+          "schema_registry": "http://schema-registry:8081",
+          "compression": "snappy"
+        }
+      }
+    },
+    {
+      "id": "18",
+      "type": "cache_manager",
+      "position": { "x": 1800, "y": 450 },
+      "data": {
+        "label": "Update Redis Cache",
+        "config": {
+          "connection": "redis://cache-cluster.company.com:6379",
+          "operations": [
+            {
+              "type": "set",
+              "key_pattern": "customer:{customer_id}:metrics",
+              "value_fields": ["segment", "lifetime_value", "churn_probability"],
+              "ttl_seconds": 3600
+            },
+            {
+              "type": "increment",
+              "key": "pipeline:customer_analytics:processed_count"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "19",
+      "type": "lineage_tracker",
+      "position": { "x": 2000, "y": 250 },
+      "data": {
+        "label": "Track Data Lineage",
+        "config": {
+          "catalog": "datahub://catalog.company.com",
+          "track_level": "column",
+          "capture": [
+            "transformations",
+            "data_sources",
+            "quality_metrics",
+            "processing_time"
+          ],
+          "tags": ["customer-360", "real-time", "ml-enriched"]
+        }
+      }
+    },
+    {
+      "id": "20",
+      "type": "metric_collector",
+      "position": { "x": 2000, "y": 350 },
+      "data": {
+        "label": "Export Metrics",
+        "config": {
+          "exporters": [
+            {
+              "type": "prometheus",
+              "endpoint": "http://prometheus:9090/metrics",
+              "metrics": [
+                "records_processed",
+                "processing_time_ms",
+                "error_rate",
+                "data_quality_score"
+              ]
+            },
+            {
+              "type": "cloudwatch",
+              "namespace": "DataPipeline/CustomerAnalytics",
+              "dimensions": {
+                "Environment": "production",
+                "Pipeline": "customer-analytics"
+              }
+            }
+          ],
+          "custom_metrics": [
+            {
+              "name": "high_value_customers",
+              "query": "COUNT(*) WHERE lifetime_value > 10000"
+            },
+            {
+              "name": "churn_risk_percentage",
+              "query": "AVG(churn_probability) * 100"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "21",
+      "type": "sla_monitor",
+      "position": { "x": 2200, "y": 250 },
+      "data": {
+        "label": "Monitor SLAs",
+        "config": {
+          "slas": [
+            {
+              "name": "data_freshness",
+              "target": "15 minutes",
+              "measurement": "max(current_time - last_updated)"
+            },
+            {
+              "name": "processing_time",
+              "target": "5 minutes",
+              "measurement": "end_time - start_time"
+            },
+            {
+              "name": "data_quality",
+              "target": "99%",
+              "measurement": "quality_score"
+            }
+          ],
+          "breach_actions": [
+            {
+              "severity": "warning",
+              "action": "send_alert",
+              "channel": "email://data-team@company.com"
+            },
+            {
+              "severity": "critical",
+              "action": "page_oncall",
+              "channel": "pagerduty://incidents"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1-2", "source": "1", "target": "2", "label": "Start extractions" },
+    { "id": "e1-3", "source": "1", "target": "3", "label": "Start streaming" },
+    { "id": "e1-4", "source": "1", "target": "4", "label": "Poll API" },
+    { "id": "e1-5", "source": "1", "target": "5", "label": "Read historical" },
+    { "id": "e2-6", "source": "2", "target": "6", "label": "Customer data" },
+    { "id": "e3-6", "source": "3", "target": "6", "label": "Event stream" },
+    { "id": "e4-7", "source": "4", "target": "7", "label": "CRM data" },
+    { "id": "e5-7", "source": "5", "target": "7", "label": "Transactions" },
+    { "id": "e6-8", "source": "6", "target": "8", "label": "Cleaned data" },
+    { "id": "e7-8", "source": "7", "target": "8", "label": "Unified schema" },
+    { "id": "e8-9", "source": "8", "target": "9", "label": "Joined data" },
+    { "id": "e9-10", "source": "9", "target": "10", "label": "Enriched data" },
+    { "id": "e10-11", "source": "10", "target": "11", "label": "Aggregated" },
+    { "id": "e10-13", "source": "10", "target": "13", "label": "For anomaly check" },
+    { "id": "e11-12", "source": "11", "target": "12", "label": "Quality metrics" },
+    { "id": "e12-14", "source": "12", "target": "14", "label": "Quality passed" },
+    { "id": "e13-14", "source": "13", "target": "14", "label": "Anomalies flagged" },
+    { "id": "e14-15", "source": "14", "target": "15", "label": "To warehouse" },
+    { "id": "e14-16", "source": "14", "target": "16", "label": "To lake" },
+    { "id": "e14-17", "source": "14", "target": "17", "label": "To stream" },
+    { "id": "e14-18", "source": "14", "target": "18", "label": "To cache" },
+    { "id": "e15-19", "source": "15", "target": "19", "label": "Track lineage" },
+    { "id": "e16-19", "source": "16", "target": "19", "label": "Track lineage" },
+    { "id": "e17-20", "source": "17", "target": "20", "label": "Collect metrics" },
+    { "id": "e18-20", "source": "18", "target": "20", "label": "Collect metrics" },
+    { "id": "e19-21", "source": "19", "target": "21", "label": "Monitor SLA" },
+    { "id": "e20-21", "source": "20", "target": "21", "label": "Check SLA" }
+  ],
+  "error_handling": {
+    "global_strategy": "circuit_breaker",
+    "retry_policy": {
+      "max_attempts": 3,
+      "backoff_type": "exponential",
+      "initial_delay_ms": 1000,
+      "max_delay_ms": 30000
+    },
+    "dead_letter_queue": {
+      "enabled": true,
+      "destination": "s3://error-bucket/dead-letter/${pipeline_id}/${timestamp}/"
+    },
+    "alerting": {
+      "channels": ["slack://data-alerts", "email://data-team@company.com"],
+      "aggregation_window": "5 minutes",
+      "severity_levels": ["warning", "error", "critical"]
+    }
+  },
+  "performance": {
+    "parallelism": {
+      "max_parallel_tasks": 10,
+      "task_distribution": "round_robin"
+    },
+    "resource_allocation": {
+      "memory": "16GB",
+      "cpu": "4 cores",
+      "disk": "100GB"
+    },
+    "optimization": {
+      "enable_columnar_processing": true,
+      "enable_predicate_pushdown": true,
+      "enable_partition_pruning": true,
+      "cache_intermediate_results": true
+    }
+  },
+  "monitoring": {
+    "dashboards": [
+      {
+        "name": "Pipeline Health",
+        "url": "https://grafana.company.com/d/customer-analytics"
+      },
+      {
+        "name": "Data Quality",
+        "url": "https://datahub.company.com/quality/customer-analytics"
+      }
+    ],
+    "alerts": [
+      {
+        "name": "Pipeline Failure",
+        "condition": "status = 'failed'",
+        "severity": "critical"
+      },
+      {
+        "name": "High Latency",
+        "condition": "processing_time > 10 minutes",
+        "severity": "warning"
+      },
+      {
+        "name": "Data Quality Degradation",
+        "condition": "quality_score < 0.95",
+        "severity": "warning"
+      }
+    ]
+  },
+  "documentation": {
+    "purpose": "This pipeline provides real-time customer analytics by combining batch and streaming data sources, enriching with ML predictions, and delivering insights to multiple destinations for operational and analytical use cases.",
+    "data_sources": [
+      "PostgreSQL customer database (batch)",
+      "Kafka customer events stream (real-time)",
+      "CRM API (periodic polling)",
+      "S3 data lake historical transactions (batch)"
+    ],
+    "transformations": [
+      "Data cleansing and standardization",
+      "Multi-source joining with temporal windows",
+      "ML-based churn prediction scoring",
+      "Feature engineering for RFM analysis",
+      "Anomaly detection using multiple algorithms"
+    ],
+    "outputs": [
+      "Snowflake data warehouse (analytical queries)",
+      "Delta Lake (long-term storage and time travel)",
+      "Kafka stream (real-time dashboards)",
+      "Redis cache (low-latency API serving)",
+      "DataHub (metadata and lineage tracking)"
+    ],
+    "sla": {
+      "data_freshness": "≤ 15 minutes",
+      "processing_time": "≤ 5 minutes",
+      "data_quality": "≥ 99%",
+      "uptime": "99.9%"
+    },
+    "owners": ["data-engineering@company.com", "analytics@company.com"],
+    "runbook": "https://wiki.company.com/runbooks/customer-analytics-pipeline"
+  }
+}

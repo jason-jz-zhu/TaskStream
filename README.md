@@ -71,7 +71,7 @@ cd frontend && npm run dev
 
 ## Features
 
-### Node Types
+### General Purpose Node Types
 - **Trigger**: HTTP webhook, schedule/cron
 - **Email**: IMAP/Gmail ingest, SMTP/Gmail send
 - **Text Parser**: regex, markdown/HTML to text
@@ -83,6 +83,16 @@ cd frontend && npm run dev
 - **Loop**: iterate over arrays
 - **Human Review**: pause for manual approval
 - **Storage**: S3 put/get operations
+
+### Data Engineering Node Types
+Specialized nodes for building ETL/ELT pipelines:
+- **Extract**: Database, Data Lake, Stream, API, CDC connectors
+- **Transform**: Cleanse, Join, Aggregate, Enrich, SQL/Python processors
+- **Quality**: Profiler, Validator, Quality Gates, Anomaly Detection
+- **Load**: Database, Warehouse, Lake Writers, Stream Publishers
+- **Orchestration**: Router, Batch Controller, SLA Monitor, Cache Manager
+
+See [Data Engineering Nodes Documentation](docs/DATA_ENGINEERING_NODES.md) for complete details.
 
 ### Templates
 1. **Email Triage Assistant**: Auto-classify and respond to emails

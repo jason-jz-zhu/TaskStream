@@ -19,6 +19,7 @@ import 'reactflow/dist/style.css'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft, Save, Play, Plus } from 'lucide-react'
 import Link from 'next/link'
+import WorkflowAssistantBar from '@/components/workflow/WorkflowAssistantBar'
 
 // Initial demo nodes for the workflow
 const initialNodes: Node[] = [
@@ -233,7 +234,7 @@ export default function WorkflowEditorPage() {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-gray-50">
+    <div className="h-screen flex flex-col bg-gray-50 relative">
       {/* Header */}
       <div className="bg-white border-b px-4 py-3 flex items-center justify-between">
         <div className="flex items-center space-x-4">
@@ -265,7 +266,7 @@ export default function WorkflowEditorPage() {
         </div>
       </div>
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 overflow-hidden pb-16">
         {/* Node Palette */}
         <div className="w-64 bg-white border-r p-4 overflow-y-auto">
           <h3 className="font-semibold mb-4 text-gray-700">Node Palette</h3>
@@ -347,6 +348,59 @@ export default function WorkflowEditorPage() {
           </ReactFlow>
         </div>
       </div>
+      
+      {/* AI Workflow Assistant Bar */}
+      <WorkflowAssistantBar 
+        workflowData={{
+          name: workflowName,
+          nodes: nodes,
+          edges: edges
+        }}
+        onSuggestion={(suggestion) => {
+          // Handle suggestions from the assistant
+          console.log('Assistant suggestion:', suggestion)
+        }}
+        onApplyChanges={(changes) => {
+          // Apply the suggested changes to the workflow
+          changes.forEach((action: any) => {
+            if (action.type === 'add_node') {
+              const newNode: Node = {
+                id: `node-${Date.now()}-${Math.random()}`,
+                data: { 
+                  label: action.description.replace('Add ', '').replace(' node', ''),
+                  type: action.data.nodeType 
+                },
+                position: action.data.position || { x: Math.random() * 500 + 100, y: Math.random() * 300 + 100 },
+                style: {
+                  background: getNodeColor(action.data.nodeType),
+                  color: 'white',
+                  border: `1px solid ${getNodeColor(action.data.nodeType)}`,
+                  borderRadius: '8px',
+                  padding: '10px'
+                }
+              }
+              setNodes((nds) => [...nds, newNode])
+            } else if (action.type === 'modify_node') {
+              setNodes((nds) =>
+                nds.map((node) =>
+                  node.id === action.data.nodeId
+                    ? { ...node, data: { ...node.data, ...action.data.updates } }
+                    : node
+                )
+              )
+            } else if (action.type === 'add_connection') {
+              const newEdge: Edge = {
+                id: `edge-${Date.now()}-${Math.random()}`,
+                source: action.data.source,
+                target: action.data.target,
+                animated: true,
+                label: action.data.label
+              }
+              setEdges((eds) => [...eds, newEdge])
+            }
+          })
+        }}
+      />
     </div>
   )
 }
